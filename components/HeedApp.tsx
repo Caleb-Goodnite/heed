@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { countSession, isIOS, promptInstall, canPrompt, shouldShowInstallNote } from "@/lib/install";
-import { blankNote, deleteNote, isEmpty, listNotes, newestSpread, saveNote, type Note } from "@/lib/notes";
+import { blankNote, deleteNote, isEmpty, listNotes, saveNote, type Note } from "@/lib/notes";
 import { applyTheme, read as readSettings, setSettings, useSettings } from "@/lib/settings";
 import { Editor } from "./Editor";
-import { SearchIcon, SettingsIcon } from "./Icons";
+import { PlusIcon, SearchIcon, SettingsIcon } from "./Icons";
 import { Notebook } from "./Notebook";
 import { SearchSlip } from "./SearchSlip";
 import { Settings } from "./Settings";
@@ -26,7 +26,7 @@ export function HeedApp() {
   const settings = useSettings();
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [view, setView] = useState<View>({ v: "notebook" });
-  const [spread, setSpread] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState<number | null>(null);
   const [slip, setSlip] = useState<null | { t: "search" } | { t: "summary"; note: Note }>(null);
   const [installNote, setInstallNote] = useState(false);
   const keyboardBridge = useRef<HTMLInputElement>(null);
@@ -38,7 +38,10 @@ export function HeedApp() {
     setInstallNote(shouldShowInstallNote());
     (async () => {
       if (process.env.NODE_ENV !== "production" && location.search.includes("seed=1")) await (await import("@/lib/seed")).seed();
-      const v = readURL();
+      const authReturn = new URLSearchParams(location.hash.slice(1));
+      const returning = authReturn.has("access_token") || authReturn.has("error_code");
+      const v = returning ? { v: "settings" as const } : readURL();
+      if (returning) history.replaceState({}, "", `${urlFor(v)}${location.hash}`);
       // empty notes left behind (e.g. via the browser back button) are tidied up on the next load
       const all = await listNotes();
       const stray = all.filter((n) => isEmpty(n) && !n.summary && !(v.v === "editor" && v.id === n.id));
@@ -60,11 +63,10 @@ export function HeedApp() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Change view inside a View Transition when available. `el` is the notebook page to morph from or to. */
-  const transition = useCallback((next: View, kind: "zoom" | "flip", el?: HTMLElement | null, after?: () => void) => {
+  const transition = useCallback((next: View, kind: "zoom" | "flip", el?: HTMLElement | null, before?: () => void) => {
     const apply = () => {
-      flushSync(() => setView(next));
+      flushSync(() => { before?.(); setView(next); });
       history[next.v === "notebook" ? "replaceState" : "pushState"]({}, "", urlFor(next));
-      after?.();
     };
     const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
     if (!doc.startViewTransition) return apply();
@@ -87,22 +89,21 @@ export function HeedApp() {
     });
   }, [view]);
 
-  if (!notes) return <div className="shell" aria-busy="true" />;
+  if (!notes) return <main className="site-width" aria-busy="true"><p>Opening your dashboard…</p></main>;
 
   const openNote = (n: Note, el?: HTMLElement | null) => {
     setSettings({ lastOpened: n.id });
     const idx = notes.findIndex((x) => x.id === n.id);
-    setSpread(Math.floor((idx + 1) / 2));
+    setAnchor(idx + 1);
     transition({ v: "editor", id: n.id }, "zoom", el);
   };
 
-  const newNote = async (el: HTMLElement) => {
+  const newNote = async (el?: HTMLElement) => {
     keyboardBridge.current?.focus(); // iOS only raises the keyboard from a focus inside the tap
     const n = blankNote(settings.mode);
     await saveNote(n);
-    flushSync(() => setNotes([...notes, n])); // the editor must see the new note in the same commit
     setSettings({ lastOpened: n.id });
-    transition({ v: "editor", id: n.id, fresh: true }, "flip", el);
+    transition({ v: "editor", id: n.id, fresh: true }, "flip", el, () => setNotes((list) => [...list!, n]));
   };
 
   const closeEditor = async (n: Note) => {
@@ -113,7 +114,7 @@ export function HeedApp() {
     }
     setNotes(list);
     const idx = list.findIndex((x) => x.id === n.id);
-    setSpread(idx < 0 ? newestSpread(list.length) : Math.floor((idx + 1) / 2));
+    setAnchor(idx < 0 ? (list.length || 1) : idx + 1);
     transition({ v: "notebook" }, "zoom");
   };
 
@@ -138,27 +139,36 @@ export function HeedApp() {
   }
 
   if (view.v === "settings")
-    return <Settings onBack={() => { setView({ v: "notebook" }); history.replaceState({}, "", "/app"); }} />;
+    return <Settings onBack={async () => { setNotes(await listNotes()); setView({ v: "notebook" }); history.replaceState({}, "", "/app"); }} />;
 
   return (
     <div className="shell">
       <input ref={keyboardBridge} aria-hidden tabIndex={-1} style={{ position: "fixed", opacity: 0, height: 0, width: 0, top: 0 }} />
       <header className="topbar">
-        <a className="wordmark" href="/">heed</a>
-        <div className="actions">
-          <button className="iconbtn" aria-label="Search notes" onClick={() => setSlip({ t: "search" })}><SearchIcon /></button>
-          <button className="iconbtn" aria-label="Settings" onClick={() => { setView({ v: "settings" }); history.pushState({}, "", "/app?view=settings"); }}><SettingsIcon /></button>
+        <div className="topbar-inner site-width">
+          <a className="wordmark" href="/">heed</a>
+          <div className="actions">
+            <a className="link quiet" href="/app?view=settings#account">Account</a>
+            <button className="iconbtn" aria-label="Search notes" onClick={() => setSlip({ t: "search" })}><SearchIcon /></button>
+            <button className="iconbtn" aria-label="Settings" onClick={() => { setView({ v: "settings" }); history.pushState({}, "", "/app?view=settings"); }}><SettingsIcon /></button>
+          </div>
         </div>
       </header>
-      <Notebook
-        notes={notes}
-        spread={spread}
-        lastOpened={settings.lastOpened}
-        onSpread={setSpread}
-        onOpen={openNote}
-        onNew={newNote}
-        onSummary={(note) => setSlip({ t: "summary", note })}
-      />
+      <main className="dashboard site-width">
+        <div className="dashboard-heading">
+          <div><h1>Sermon notes</h1><p>{notes.length ? `${notes.length} saved ${notes.length === 1 ? "note" : "notes"}` : "Your notes are saved on this device."}</p></div>
+          <button className="btn" onClick={() => newNote(document.querySelector<HTMLElement>(".slot:not([inert]) [data-new]") ?? undefined)}><PlusIcon /> New note</button>
+        </div>
+        <Notebook
+          notes={notes}
+          anchor={anchor}
+          lastOpened={settings.lastOpened}
+          onPage={setAnchor}
+          onOpen={openNote}
+          onNew={newNote}
+          onSummary={(note) => setSlip({ t: "summary", note })}
+        />
+      </main>
       {installNote && (
         <p className="desknote">
           {isIOS() ? "Keep Heed on your home screen: tap Share, then Add to Home Screen." : "Keep Heed on your home screen for offline notes."}

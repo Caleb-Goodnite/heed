@@ -16,18 +16,20 @@ for (const [w, h] of [[390, 844], [1280, 800]]) {
     page.on("pageerror", (e) => errors.push(`${w} ${theme}: ${e.message}`));
     const tag = `${w}-${theme}`;
     await page.goto(`${base}/app?seed=1`);
-    await page.waitForSelector(".book");
+    await page.waitForSelector(".slot:not([inert]) .book");
     await page.waitForTimeout(400);
     await page.screenshot({ path: `screens/${tag}-notebook.png` });
     // previous spread
-    await page.keyboard.press("ArrowLeft");
+    await page.getByRole("button", { name: "Previous", exact: true }).click();
     await page.waitForTimeout(700);
     await page.screenshot({ path: `screens/${tag}-notebook-prev.png` });
-    await page.locator(".book:not([inert]) .pv").first().click();
+    await page.locator(".slot:not([inert]) .pv").first().click();
     await page.waitForSelector(".sheet-body");
     await page.waitForTimeout(900);
     await page.screenshot({ path: `screens/${tag}-editor.png` });
-    await page.locator(".refs .link").first().click();
+    const references = page.locator(".refs .link");
+    if (!await references.count()) await page.locator(".note-details summary").first().click();
+    await references.first().click();
     await page.waitForTimeout(600);
     await page.screenshot({ path: `screens/${tag}-verse.png` });
     await page.goto(`${base}/app?view=settings`);
@@ -41,3 +43,4 @@ for (const [w, h] of [[390, 844], [1280, 800]]) {
 }
 await browser.close();
 console.log(errors.length ? errors.join("\n") : "no console errors");
+if (errors.length) process.exitCode = 1;

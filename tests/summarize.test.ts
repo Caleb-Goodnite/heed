@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 import { isThin, summarize, type NoteInput } from "@/lib/server/summarize";
 
 const note: NoteInput = {
-  title: "Doers", speaker: "", series: "", passage: "James 1:22", mode: "guided",
+  keywords: "", title: "Doers", speaker: "", series: "", passage: "James 1:22", mode: "guided",
   mainPoint: "Hearing without doing is self-deception.", keyVerses: "James 1:22", whatStoodOut: "A mirror only helps if you act.",
   application: "Call Mom back this week.", body: "",
 };

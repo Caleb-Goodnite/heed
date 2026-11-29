@@ -22,7 +22,7 @@ export default function Privacy() {
 
         <h2>AI summaries</h2>
         <p>
-          When you tap AI summary, the app sends that one note&apos;s fields (title, speaker, series, passage, main point, key verses,
+          When you tap AI summary, the app sends that one note&apos;s fields (title, speaker, series, passage, keywords, verse-by-verse outline, main point, key verses,
           what stood out, application, or your free-writing text) to our server, which passes them to an AI model through
           OpenRouter. Your Prayer section is never sent unless you turn on “Include prayers in summaries”. We ask OpenRouter to use
           only providers that don&apos;t store prompts or train on them. We don&apos;t save the note or the summary on our servers or
@@ -31,13 +31,9 @@ export default function Privacy() {
 
         <h2>Account</h2>
         <p>
-          You only need an account for summaries and subscribing. We store your email address (through Supabase), your Stripe
-          customer id and subscription status, and the time of each summary so we can count your weekly allowance. You can delete your
-          account in Settings.
+          Accounts are optional. If you sign in, Supabase stores your email address and handles account access. Notes do not
+          sync with your account. No payment is needed, and guest summaries do not use an account or weekly allowance.
         </p>
-
-        <h2>Payments</h2>
-        <p>Payments are handled by Stripe. We never see or store your card details.</p>
 
         <h2>Bible text</h2>
         <p>Verse text (public-domain KJV and WEB) is fetched by our server from an open dataset on GitHub (through the jsDelivr CDN) and from bible-api.com. Only a verse reference is requested, nothing about you or your notes.</p>

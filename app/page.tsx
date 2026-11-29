@@ -3,49 +3,50 @@ import Link from "next/link";
 export default function Home() {
   return (
     <div className="site">
-      <main className="leaf">
-        <div className="head">
-          <span className="wordmark">heed</span>
-          <Link className="btn" href="/app">Open notebook</Link>
-        </div>
-
-        <h1>Sermon notes that turn into Monday.</h1>
-        <p className="lede">“Be doers of the word, and not hearers only.” James 1:22</p>
-        <p>
-          Heed is a quiet notebook for Sunday. Write down the main point, the verses, what stood out, and one thing you&apos;ll
-          actually do this week. Tap a reference like John 3:16 to read it right there on the page.
-        </p>
-
-        <h2>How it works</h2>
-        <ol>
-          <li>Open Heed when the sermon starts. You can be typing in two seconds.</li>
-          <li>Guided prompts, or a blank page if you&apos;d rather write freely.</li>
-          <li>Flip back through past weeks like a real notebook.</li>
-          <li>When you want, an AI summary pulls your own words into one core point and one step to take.</li>
-        </ol>
-
-        <h2>Pricing</h2>
-        <p>
-          Notes are free, forever, with no account. AI summaries come with Heed Plus for <strong>$3 a month</strong> or{" "}
-          <strong>$24 a year</strong>. Free accounts get one summary a week. Cancel anytime from Settings.
-        </p>
-
-        <h2>Privacy</h2>
-        <p>
-          Your notes live on your device. There are no ads, analytics or trackers. When you ask for a summary, only that note&apos;s
-          fields are sent to write it (never your prayers unless you choose), and nothing is kept on our servers.{" "}
-          <Link href="/privacy">Read the privacy policy</Link>.
-        </p>
-
-        <h2>Install</h2>
-        <p>
-          iPhone and iPad: open Heed in Safari, tap Share, then Add to Home Screen. Android and desktop Chrome: choose Install
-          from the browser menu. Once installed, Heed works offline.
-        </p>
-
-        <p><Link className="btn" href="/app">Open notebook</Link></p>
-        <footer>heed · <Link href="/privacy">Privacy</Link></footer>
+      <header className="site-nav site-width">
+        <Link className="wordmark" href="/" aria-label="Heed home">heed</Link>
+        <nav aria-label="Main navigation">
+          <a className="link quiet" href="#how-it-works">How it works</a>
+          <Link className="link" href="/app?view=settings#account">Sign in</Link>
+        </nav>
+      </header>
+      <main>
+        <section className="site-hero site-width">
+          <div>
+            <h1>Sermon notes for the rest of the week.</h1>
+            <p>Write down what you heard, keep each verse with the point it made, and decide what to put into practice.</p>
+            <Link className="btn" href="/app">Go to dashboard</Link>
+            <p className="site-caption">Free to use. No account needed to take notes.</p>
+          </div>
+          <figure className="site-example">
+            <figcaption>Example sermon note</figcaption>
+            <h2>Putting on the new self</h2>
+            <p className="site-caption">Keywords: friendship, old habits, new life</p>
+            <dl>
+              <dt>Ephesians 4:24</dt>
+              <dd>Putting on the new self is something I have to do daily.</dd>
+              <dt>Psalm 119:105</dt>
+              <dd>Let Scripture guide the next choice, not just the big ones.</dd>
+              <dt>This week</dt>
+              <dd>Before falling back into an old routine, stop and reread the passage.</dd>
+            </dl>
+          </figure>
+        </section>
+        <section className="site-how" id="how-it-works">
+          <div className="site-width site-how-inner">
+            <h2>From Sunday to Monday</h2>
+            <div>
+              <p><strong>Write as you listen.</strong> Add headings, questions, and verse-by-verse takeaways as the sermon unfolds.</p>
+              <p><strong>Find it later.</strong> Swipe through the notebook or search by a word or verse. Saved notes work offline after your first online visit.</p>
+              <p><strong>Choose what to do next.</strong> Write your own application or ask for a free AI summary when you’re online.</p>
+            </div>
+          </div>
+        </section>
       </main>
+      <footer className="site-footer site-width">
+        <Link className="wordmark" href="/">heed</Link>
+        <Link className="link quiet" href="/privacy">Privacy</Link>
+      </footer>
     </div>
   );
 }

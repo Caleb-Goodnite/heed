@@ -5,8 +5,6 @@ import { canPrompt, isIOS, isStandalone, onInstallable, promptInstall } from "@/
 import { exportJSON, importJSON } from "@/lib/notes";
 import { setSettings, useSettings, type Settings as S } from "@/lib/settings";
 import { api, supabase } from "@/lib/supabase";
-import { Paywall } from "./SummarySlip";
-import { Slip } from "./Slip";
 
 function Radios<K extends keyof S>({ k, legend, options }: { k: K; legend: string; options: [S[K], string][] }) {
   const s = useSettings();
@@ -23,66 +21,84 @@ function Radios<K extends keyof S>({ k, legend, options }: { k: K; legend: strin
   );
 }
 
-type Sub = { status: string; plan: string; current_period_end: string | null; cancel_at_period_end: boolean };
-
 function Account() {
   const sb = supabase();
-  const [email, setEmail] = useState<string | null>(null);
-  const [sub, setSub] = useState<Sub | null>(null);
-  const [pay, setPay] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [email, setEmail] = useState("");
+  const [signedIn, setSignedIn] = useState<string | null | undefined>(undefined);
+  const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(() => typeof location !== "undefined" && new URLSearchParams(location.hash.slice(1)).has("error_code") ? "That sign-in link didn't work. Request a new email below." : "");
 
   useEffect(() => {
     if (!sb) return;
-    const load = async () => {
-      const { data } = await sb.auth.getUser();
-      setEmail(data.user?.email ?? null);
-      if (data.user) {
-        const { data: rows } = await sb.from("subscriptions").select("status,plan,current_period_end,cancel_at_period_end").order("updated_at", { ascending: false }).limit(1);
-        setSub((rows?.[0] as Sub) ?? null);
-      } else setSub(null);
-    };
-    load();
-    const { data } = sb.auth.onAuthStateChange(() => { load(); });
+    const { data } = sb.auth.onAuthStateChange((_, session) => setSignedIn(session?.user.email ?? null));
+    if (location.hash === "#account") document.getElementById("account")?.scrollIntoView();
     return () => data.subscription.unsubscribe();
   }, [sb]);
 
-  if (!sb) return <p className="muted">Accounts aren't set up on this server yet. Notes work fully without one.</p>;
-  if (!email) return <p className="muted">You're not signed in. You only need an account for AI summaries; it's offered when you tap AI summary.</p>;
+  if (!sb) return <p className="muted">Accounts aren't set up on this server yet. You can still take notes and ask for summaries.</p>;
+  if (signedIn === undefined) return <p role="status">Checking sign-in…</p>;
 
-  const active = sub && ["active", "trialing", "past_due"].includes(sub.status);
-  const portal = async () => {
-    const { data } = await api<{ url?: string }>("/api/stripe/portal", {});
-    if (data.url) location.href = data.url;
-    else setMsg("Couldn't open the subscription page. Please try again.");
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setMsg("");
+    try {
+      if (sentTo) {
+        const { error } = await sb.auth.verifyOtp({ email: sentTo, token: code.trim(), type: "email" });
+        if (error) setMsg("That code didn't work. Check it or request another email.");
+        else { setSentTo(""); setCode(""); }
+      } else {
+        const address = email.trim();
+        const { error } = await sb.auth.signInWithOtp({ email: address, options: { emailRedirectTo: `${location.origin}/app` } });
+        if (error) setMsg(error.status === 429 ? "Too many sign-in emails. Wait a few minutes, then try again." : "Couldn't send a sign-in email to that address. Check the address or try again later.");
+        else setSentTo(address);
+      }
+    } catch {
+      setMsg("Couldn't connect to sign in. Check your connection and try again.");
+    } finally { setBusy(false); }
   };
-  const del = async () => {
-    if (!confirm("Delete your account? This cancels any subscription. Notes on this device are kept.")) return;
-    const { status } = await api("/api/account/delete", {});
-    if (status === 200) { await sb.auth.signOut(); setMsg("Your account was deleted."); }
-    else setMsg("Couldn't delete the account just now. Please try again.");
+
+  const remove = async () => {
+    if (!confirm("Delete your account? Notes on this device will be kept.")) return;
+    setBusy(true); setMsg("");
+    try {
+      const { status } = await api("/api/account/delete", {});
+      if (status === 200) { await sb.auth.signOut({ scope: "local" }); setMsg("Your account was deleted."); }
+      else setMsg(status === 503 ? "Account deletion isn't configured on this server yet." : "Couldn't delete the account. Please try again.");
+    } catch { setMsg("Couldn't reach the server to delete your account."); }
+    finally { setBusy(false); }
   };
 
   return (
     <>
-      <p>Signed in as {email}</p>
-      <p className="muted">
-        {active
-          ? `Heed Plus, ${sub!.plan}${sub!.current_period_end ? `. ${sub!.cancel_at_period_end ? "Ends" : "Renews"} ${new Date(sub!.current_period_end).toLocaleDateString()}` : ""}.${sub!.status === "past_due" ? " Your last payment didn't go through." : ""}`
-          : "Free plan: one AI summary a week."}
-      </p>
-      <div className="inline">
-        {active ? <button className="link" onClick={portal}>Manage subscription</button> : <button className="link" onClick={() => setPay(true)}>Subscribe</button>}
-        <button className="link quiet" onClick={() => sb.auth.signOut()}>Sign out</button>
-        <button className="link quiet" onClick={del}>Delete account</button>
-      </div>
+      {signedIn ? <>
+        <p>Signed in as {signedIn}</p>
+        <div className="inline">
+          <button className="link" disabled={busy} onClick={async () => {
+            setMsg("");
+            const { error } = await sb.auth.signOut({ scope: "local" });
+            if (error) setMsg("Couldn't sign out. Please try again.");
+          }}>Sign out</button>
+          <button className="link quiet" disabled={busy} onClick={remove}>Delete account</button>
+        </div>
+      </> : <>
+        <p className="muted">Sign in or create an account by email. Notes and summaries work without one and stay on this device.</p>
+        <form className="account-form" onSubmit={submit}>
+          {sentTo ? <>
+            <p>Check {sentTo} for a sign-in link. If the email includes a code, you can enter it here.</p>
+            <label htmlFor="login-code">Email code</label>
+            <input id="login-code" className="textin" inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />
+            <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+            <button className="link" type="button" disabled={busy} onClick={() => { setSentTo(""); setCode(""); setMsg(""); }}>Use a different email or resend</button>
+          </> : <>
+            <label htmlFor="login-email">Email</label>
+            <input id="login-email" className="textin" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <button className="btn" disabled={busy}>{busy ? "Sending…" : "Send sign-in email"}</button>
+          </>}
+        </form>
+      </>}
       {msg && <p role="status">{msg}</p>}
-      {pay && (
-        <Slip label="Subscribe" onClose={() => setPay(false)}>
-          <Paywall />
-          <button className="link quiet" onClick={() => setPay(false)}>Not now</button>
-        </Slip>
-      )}
     </>
   );
 }
@@ -141,7 +157,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
           </label>
           <p className="muted">Off by default. When off, your Prayer section never leaves this device.</p>
 
-          <h2>Account</h2>
+          <h2 id="account">Account</h2>
           <Account />
 
           <h2>Your notes</h2>
