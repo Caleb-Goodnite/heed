@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { findRefs, formatRef, parseRef } from "@/lib/bible/parse";
 import type { TranslationId } from "@/lib/bible/translations";
-import { fetchVerse } from "./apiBible";
+import { fetchVerse } from "./bibleText";
 
 export const NoteInput = z.object({
   title: z.string().max(300).default(""),

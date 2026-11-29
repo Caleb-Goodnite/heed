@@ -84,17 +84,3 @@ export function formatRef(r: VerseRef): string {
   if (r.endChapter === r.chapter) return `${b} ${r.chapter}:${r.verse}-${r.endVerse}`;
   return `${b} ${r.chapter}:${r.verse}-${r.endChapter}:${r.endVerse}`;
 }
-
-/** API.Bible ids: one passage id for verse refs, or chapter ids (max 3) for chapter refs. */
-export function apiIds(r: VerseRef): { kind: "passage" | "chapter"; ids: string[] } {
-  const b = r.book;
-  if (r.verse === undefined) {
-    const last = Math.min(r.endChapter ?? r.chapter, r.chapter + 2);
-    const ids: string[] = [];
-    for (let c = r.chapter; c <= last; c++) ids.push(`${b}.${c}`);
-    return { kind: "chapter", ids };
-  }
-  const start = `${b}.${r.chapter}.${r.verse}`;
-  if (r.endVerse === undefined) return { kind: "passage", ids: [start] };
-  return { kind: "passage", ids: [`${start}-${b}.${r.endChapter}.${r.endVerse}`] };
-}

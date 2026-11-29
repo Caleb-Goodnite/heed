@@ -40,7 +40,7 @@ export default function Privacy() {
         <p>Payments are handled by Stripe. We never see or store your card details.</p>
 
         <h2>Bible text</h2>
-        <p>Verse text comes from API.Bible through our server. We send only the reference, nothing about you or your notes.</p>
+        <p>Verse text (public-domain KJV and WEB) is fetched by our server from an open dataset on GitHub (through the jsDelivr CDN) and from bible-api.com. Only a verse reference is requested, nothing about you or your notes.</p>
 
         <h2>What we don&apos;t do</h2>
         <ul>

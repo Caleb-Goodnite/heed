@@ -2,7 +2,7 @@
 
 A quiet sermon-notes PWA that looks like an open notebook. Notes live on the device (IndexedDB). A server is only used for AI summaries, Bible text and payments.
 
-Next.js (App Router) · TypeScript · Dexie · Supabase (auth + quota) · OpenRouter · API.Bible · Stripe.
+Next.js (App Router) · TypeScript · Dexie · Supabase (auth + quota) · OpenRouter · Stripe.
 
 ## Run it
 
@@ -30,7 +30,6 @@ Open `/app?seed=1` once in dev for six sample notes. Notes work with **no** env 
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or legacy `..._ANON_KEY`) | Sign-in (public by design) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Quota + webhooks. **Server only.** |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL` | AI summaries. Defaults: `anthropic/claude-haiku-5.5`, `openai/gpt-6-luna` |
-| `API_BIBLE_KEY`, `API_BIBLE_KJV_ID`, `API_BIBLE_WEB_ID` | Verse text. Confirm IDs with `curl -H "api-key: $KEY" https://rest.api.bible/v1/bibles` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY` | Subscriptions |
 | `FREE_SUMMARIES_PER_WEEK` (1), `PAID_SUMMARIES_PER_MONTH` (200) | Quota |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Shown on the privacy page |
@@ -59,16 +58,16 @@ The webhook verifies the signature on the raw body, skips event IDs it has store
 
 1. Import the repo, add every env var above, set `NEXT_PUBLIC_SITE_URL` to the production URL.
 2. Add the production webhook endpoint in Stripe and its signing secret.
-3. **Plan before launch:** Vercel's free *Hobby* plan is for non-commercial use only, so a paid app needs Pro. Supabase *free* projects pause after a week of inactivity, so use a paid project for production. API.Bible's free tier is non-commercial; check its terms before launch.
+3. **Plan before launch:** Vercel's free *Hobby* plan is for non-commercial use only, so a paid app needs Pro. Supabase *free* projects pause after a week of inactivity, so use a paid project for production.
 
 ## How it's put together
 
 - `components/Notebook.tsx`: the spread. Native scroll-snap, one spread per snap; only ±2 spreads render, so hundreds of notes stay cheap. The page-turn tilt is a transform-only `requestAnimationFrame` on scroll, off under reduced motion.
 - `lib/notes.ts`: Dexie schema, key points, pagination, export/import (Zod-validated, merges by id keeping the newest edit). All note storage goes through here, so cloud sync can be added later without touching UI.
 - `components/Editor.tsx`: plain textareas (fast, keyboard-safe). Verse references are detected on typing pauses and shown as tappable links under the field.
-- `lib/server/summarize.ts`: OpenRouter call with `provider: { data_collection: "deny", zdr: true }`, `reasoning: { effort: "medium" }`, a capped `lookup_verse` tool loop, Zod-validated JSON, one retry on invalid output, fallback model on provider errors. The model returns references only; the server attaches exact text from API.Bible. Note content is never logged or stored.
+- `lib/server/summarize.ts`: OpenRouter call with `provider: { data_collection: "deny", zdr: true }`, `reasoning: { effort: "medium" }`, a capped `lookup_verse` tool loop, Zod-validated JSON, one retry on invalid output, fallback model on provider errors. The model returns references only; the server attaches exact text from the Bible source. Note content is never logged or stored.
 - `public/sw.js`: small hand-written service worker (app shell, network-first navigations, cache-first static assets). No dependencies.
-- Adding a Bible translation: add a row in `lib/bible/translations.ts` and its env var. Check the license first.
+- Bible text: `lib/server/bibleText.ts`. KJV comes from public-domain chapters in [wldeh/bible-api](https://github.com/wldeh/bible-api) via jsDelivr (raw GitHub as fallback); `cleanVerse` de-duplicates and strips footnotes. WEB comes from [bible-api.com](https://bible-api.com) because the wldeh WEB files drop the second line of poetry verses (Psalm 23:1 loses "I shall lack nothing"). Neither needs a key; both are free community services with no uptime promise and bible-api.com rate-limits per IP, so server and device caches matter. LSB, NASB and other copyrighted texts need a publisher license first, so they are not included.
 
 ## Not built (by design, structure leaves room)
 

@@ -15,7 +15,7 @@ let calls: { model: string; body: Record<string, unknown> }[];
 function stub(handler: (n: number, model: string) => Response) {
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (String(url).includes("rest.api.bible")) return Response.json({ data: { content: "[22] But be ye doers of the word." } });
+    if (String(url).includes("/chapters/")) return Response.json({ data: [{ verse: "21", text: "Wherefore lay apart all filthiness." }, { verse: "22", text: "¶ But be ye doers of the word, and not hearers only." }, { verse: "22", text: "dupe" }] });
     const body = JSON.parse(String(init?.body));
     calls.push({ model: body.model, body });
     return handler(calls.length, body.model);
@@ -23,7 +23,7 @@ function stub(handler: (n: number, model: string) => Response) {
 }
 
 beforeEach(() => {
-  Object.assign(process.env, { OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "primary/m", OPENROUTER_FALLBACK_MODEL: "fallback/m", API_BIBLE_KEY: "k", API_BIBLE_KJV_ID: "kjv", API_BIBLE_WEB_ID: "web" });
+  Object.assign(process.env, { OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "primary/m", OPENROUTER_FALLBACK_MODEL: "fallback/m" });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,7 +31,7 @@ describe("summarize", () => {
   it("sends privacy and reasoning settings, and attaches verse text itself, dropping refs the user never wrote", async () => {
     stub(() => reply(good));
     const out = await summarize(note, "KJV");
-    expect(out).toMatchObject({ thin: false, keyVerses: [{ ref: "James 1:22", text: "22 But be ye doers of the word.", translation: "KJV" }] });
+    expect(out).toMatchObject({ thin: false, keyVerses: [{ ref: "James 1:22", text: "But be ye doers of the word, and not hearers only.", translation: "KJV" }] });
     expect((out as { keyVerses: unknown[] }).keyVerses).toHaveLength(1);
     expect(calls[0].body).toMatchObject({ provider: { data_collection: "deny", zdr: true }, reasoning: { effort: "medium" } });
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiIds, findRefs, formatRef, parseRef } from "@/lib/bible/parse";
+import { findRefs, formatRef } from "@/lib/bible/parse";
 
 const fmt = (s: string) => findRefs(s).map(formatRef);
 
@@ -56,15 +56,5 @@ describe("findRefs", () => {
   it("accepts lowercase chapter refs only with a book number", () => {
     expect(fmt("1 cor 13")).toEqual(["1 Corinthians 13"]);
     expect(fmt("ps 23")).toEqual([]);
-  });
-});
-
-describe("apiIds", () => {
-  it("builds passage and chapter ids", () => {
-    expect(apiIds(parseRef("John 3:16")!)).toEqual({ kind: "passage", ids: ["JHN.3.16"] });
-    expect(apiIds(parseRef("Rom 8:28-30")!)).toEqual({ kind: "passage", ids: ["ROM.8.28-ROM.8.30"] });
-    expect(apiIds(parseRef("John 3:16-4:2")!)).toEqual({ kind: "passage", ids: ["JHN.3.16-JHN.4.2"] });
-    expect(apiIds(parseRef("Ps 23")!)).toEqual({ kind: "chapter", ids: ["PSA.23"] });
-    expect(apiIds(parseRef("John 1-9")!).ids).toEqual(["JHN.1", "JHN.2", "JHN.3"]);
   });
 });
