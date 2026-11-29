@@ -27,7 +27,7 @@ Open `/app?seed=1` once in dev for six sample notes. Notes work with **no** env 
 | Var | Needed for |
 | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | Stripe redirects, magic links |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sign-in (public by design) |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or legacy `..._ANON_KEY`) | Sign-in (public by design) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Quota + webhooks. **Server only.** |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL` | AI summaries. Defaults: `anthropic/claude-haiku-5.5`, `openai/gpt-6-luna` |
 | `API_BIBLE_KEY`, `API_BIBLE_KJV_ID`, `API_BIBLE_WEB_ID` | Verse text. Confirm IDs with `curl -H "api-key: $KEY" https://rest.api.bible/v1/bibles` |
