@@ -11,7 +11,7 @@ export async function loadVerse(label: string, t: string): Promise<string> {
   if (hit) return hit.text;
   if (!navigator.onLine) throw new Error("offline");
   const res = await fetch(`/api/verse?ref=${encodeURIComponent(label)}&t=${t}`);
-  if (!res.ok) throw new Error(res.status === 503 ? "unconfigured" : "failed");
+  if (!res.ok) throw new Error("failed");
   const { text } = (await res.json()) as { text: string };
   await cacheVerse(label, t, text);
   return text;
@@ -19,7 +19,6 @@ export async function loadVerse(label: string, t: string): Promise<string> {
 
 const MESSAGES: Record<string, string> = {
   offline: "This passage isn't saved on this device yet. It will load next time you're online.",
-  unconfigured: "Bible text isn't set up on this server yet.",
   failed: "Couldn't load this passage just now. Try again in a moment.",
 };
 

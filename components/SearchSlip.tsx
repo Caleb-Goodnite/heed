@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { TEXT_FIELDS, type Note } from "@/lib/notes";
+import { searchableText, type Note } from "@/lib/notes";
 import { fmtDate } from "./Notebook";
 import { Slip } from "./Slip";
 
@@ -10,7 +10,7 @@ export function SearchSlip({ notes, onPick, onClose }: { notes: Note[]; onPick: 
     const t = q.trim().toLowerCase();
     if (!t) return [];
     // shortcut: linear scan, fine for a few thousand notes; add a Dexie word index if it ever feels slow
-    return notes.filter((n) => TEXT_FIELDS.some((f) => n[f].toLowerCase().includes(t))).reverse().slice(0, 50);
+    return notes.filter((n) => searchableText(n).some((text) => text.toLowerCase().includes(t))).reverse().slice(0, 50);
   }, [q, notes]);
 
   return (

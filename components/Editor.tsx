@@ -1,14 +1,12 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { findRefs, formatRef, type VerseRef } from "@/lib/bible/parse";
-import { saveNote, type Note, type TextField } from "@/lib/notes";
+import { saveNote, type Entry, type Note, type TextField } from "@/lib/notes";
 import { VerseSlip } from "./VerseSlip";
 import { SummarySlip } from "./SummarySlip";
 
-const GUIDED: { field: TextField; label: string; prompt: string; emph?: boolean }[] = [
+const RESPONSE: { field: TextField; label: string; prompt: string; emph?: boolean }[] = [
   { field: "mainPoint", label: "Main Point", prompt: "What was the one big idea?" },
-  { field: "keyVerses", label: "Key Verses", prompt: "Passages read or quoted, one per line" },
-  { field: "whatStoodOut", label: "What Stood Out", prompt: "A line, a story, a question that stuck" },
   { field: "application", label: "Application", prompt: "What will you do differently this week?", emph: true },
   { field: "prayer", label: "Prayer", prompt: "A short prayer in response" },
 ];
@@ -44,6 +42,14 @@ export function Editor({ initial, pageNumber, focusTitle, translation, includePr
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const title = useRef<HTMLInputElement>(null);
+  const entryFocus = useRef<number | null>(null);
+  const entries = note.entries ?? [];
+  useLayoutEffect(() => {
+    if (entryFocus.current === null) return;
+    document.getElementById(`entry-${entryFocus.current}-start`)?.focus();
+    entryFocus.current = null;
+  }, [note.entries]);
+
 
   const flush = async () => {
     clearTimeout(timer.current);
@@ -85,50 +91,108 @@ export function Editor({ initial, pageNumber, focusTitle, translation, includePr
     onBack(latest.current);
   };
 
-  const refLinks = (f: TextField) =>
-    refs[f]?.length ? (
-      <div className="refs">
-        {refs[f]!.map((r) => (
-          <button key={formatRef(r)} className="link" onClick={() => setVerse(r)}>{formatRef(r)}</button>
-        ))}
-      </div>
-    ) : null;
+  const links = (found: VerseRef[]) => found.length ? (
+    <div className="refs">
+      {found.map((r, i) => <button key={i} className="link" onClick={() => setVerse(r)}>{formatRef(r)}</button>)}
+    </div>
+  ) : null;
+  const refLinks = (f: TextField) => links(refs[f] ?? []);
 
-  const addToKeyVerses = (label: string) => {
-    const cur = latest.current.keyVerses;
-    if (cur.split("\n").some((l) => l.trim() === label)) return;
-    update({ keyVerses: cur.trim() ? `${cur.replace(/\s+$/, "")}\n${label}` : label });
-    setTimeout(() => setRefs(scanRefs(latest.current)));
+  const append = (kind: Entry["kind"], reference = "") => {
+    const previous = latest.current.entries ?? [];
+    if (reference && previous.some((entry) => entry.reference.trim() === reference)) return;
+    if (!reference) entryFocus.current = previous.length;
+    update({ entries: [...previous, { kind, reference, text: "" }] });
   };
+  const editEntry = (i: number, patch: Partial<Entry>) => update({
+    entries: latest.current.entries!.map((entry, j) => i === j ? { ...entry, ...patch } : entry),
+  });
 
   return (
     <div className="sheet-wrap">
       <main className="sheet" style={{ viewTransitionName: "paper" }}>
         <div className="sheet-bar">
           <button className="link" onClick={back}>‹ Notebook</button>
-          <button className="link" onClick={async () => { await flush(); setOverview(true); }}>Overview</button>
+          <button className="link" onClick={async () => { await flush(); setOverview(true); }}>AI summary</button>
         </div>
         <div className="sheet-body fade">
           <label className="sr-only" htmlFor="f-date">Date</label>
           <input id="f-date" className="field date" type="date" value={note.date} onChange={(e) => update({ date: e.target.value })} />
           <div className="row">
-            <input ref={title} className="field title" aria-label="Title" placeholder="Title" value={note.title} onChange={(e) => update({ title: e.target.value })} enterKeyHint="next" autoCapitalize="words" />
+            <label className="sr-only" htmlFor="note-title">Title</label>
+            <input id="note-title" ref={title} className="field title" placeholder="Sermon title" value={note.title} onChange={(e) => update({ title: e.target.value })} enterKeyHint="next" autoCapitalize="words" />
           </div>
-          {(["speaker", "series", "passage"] as const).map((f) => (
-            <div className="row" key={f}>
-              <input className="field meta" aria-label={cap(f)} placeholder={f === "passage" ? "Main passage" : cap(f)} value={note[f]} onChange={(e) => set(f)(e.target.value)} autoCapitalize="words" />
-              {f === "passage" && refLinks("passage")}
-            </div>
-          ))}
+          <div className="row">
+            <label className="label" htmlFor="note-keywords">Keywords</label>
+            <input id="note-keywords" className="field meta" placeholder="Friendship, old habits, new life…" value={note.keywords ?? ""} maxLength={500} onChange={(e) => update({ keywords: e.target.value })} />
+          </div>
+          <details className="note-details" open={Boolean(initial.speaker || initial.series || initial.passage) || undefined}>
+            <summary>Sermon details</summary>
+            {(["speaker", "series", "passage"] as const).map((f) => (
+              <div className="row" key={f}>
+                <label className="label" htmlFor={`detail-${f}`}>{f === "passage" ? "Main passage" : cap(f)}</label>
+                <input id={`detail-${f}`} className="field meta" value={note[f]} onChange={(e) => set(f)(e.target.value)} autoCapitalize="words" />
+                {f === "passage" && refLinks("passage")}
+              </div>
+            ))}
+          </details>
 
           {note.mode === "guided" ? (
-            GUIDED.map((g) => (
-              <div key={g.field} className={`row${g.emph ? " emph" : ""}`}>
-                <label className={`label${g.emph ? " emph" : ""}`} htmlFor={`f-${g.field}`}>{g.label}</label>
-                <Area id={`f-${g.field}`} value={note[g.field]} onChange={set(g.field)} placeholder={g.prompt} />
-                {refLinks(g.field)}
-              </div>
-            ))
+            <>
+              <section className="outline" aria-labelledby="outline-heading">
+                <h2 id="outline-heading">Sermon outline</h2>
+                {!entries.length && <p className="outline-hint">Keep each verse with the point it made. Add headings or write down a question or quote as you go.</p>}
+                {entries.map((entry, i) => {
+                  const id = `entry-${i}-start`;
+                  const label = entry.kind === "verse" ? "Verse" : entry.kind === "heading" ? "Section heading" : "Thought or quote";
+                  const input = entry.kind === "verse" ? entry.reference : entry.text;
+                  return (
+                    <div key={i} className={`outline-entry row entry-${entry.kind}`}>
+                      <div className="entry-bar">
+                        <label className="label" htmlFor={id}>{label}</label>
+                        <button className="link quiet" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} onClick={() => {
+                          if (input.trim() || entry.text.trim()) {
+                            if (!confirm("Remove this entry from your note?")) return;
+                          }
+                          update({ entries: latest.current.entries!.filter((_, j) => i !== j) });
+                        }}>Remove</button>
+                      </div>
+                      {entry.kind === "thought" ? (
+                        <Area id={id} value={entry.text} placeholder="Write what stood out…" onChange={(text) => editEntry(i, { text })} />
+                      ) : <input id={id} className="field" maxLength={entry.kind === "verse" ? 200 : 500} placeholder={entry.kind === "verse" ? "e.g. Ephesians 4:24" : "e.g. Putting on the new self"} value={input} onChange={(e) => editEntry(i, entry.kind === "verse" ? { reference: e.target.value } : { text: e.target.value })} />}
+                      {entry.kind === "verse" && <>
+                        {links(findRefs(entry.reference))}
+                        <label className="label takeaway" htmlFor={`point-${i}`}>Key point</label>
+                        <Area id={`point-${i}`} value={entry.text} placeholder="What did the speaker say about this verse?" onChange={(text) => editEntry(i, { text })} />
+                      </>}
+                      {links(findRefs(entry.text))}
+                    </div>
+                  );
+                })}
+                <div className="outline-actions">
+                  <button className="btn" onClick={() => append("verse")}>Add verse &amp; point</button>
+                  <button className="link" onClick={() => append("heading")}>Add heading</button>
+                  <button className="link" onClick={() => append("thought")}>Add thought</button>
+                </div>
+              </section>
+              {note.keyVerses || note.whatStoodOut ? <details className="note-details" open>
+                <summary>Earlier notes</summary>
+                {([ ["keyVerses", "Key verses"], ["whatStoodOut", "What stood out"] ] as const).map(([field, label]) => (
+                  <div className="row" key={field}>
+                    <label className="label" htmlFor={`f-${field}`}>{label}</label>
+                    <Area id={`f-${field}`} value={note[field]} onChange={set(field)} />
+                    {refLinks(field)}
+                  </div>
+                ))}
+              </details> : null}
+              {RESPONSE.map((g) => (
+                <div key={g.field} className={`row${g.emph ? " emph" : ""}`}>
+                  <label className={`label${g.emph ? " emph" : ""}`} htmlFor={`f-${g.field}`}>{g.label}</label>
+                  <Area id={`f-${g.field}`} value={note[g.field]} onChange={set(g.field)} placeholder={g.prompt} />
+                  {refLinks(g.field)}
+                </div>
+              ))}
+            </>
           ) : (
             <div className="row" style={{ marginTop: "var(--line)" }}>
               <label className="sr-only" htmlFor="f-body">Notes</label>
@@ -144,7 +208,7 @@ export function Editor({ initial, pageNumber, focusTitle, translation, includePr
         <VerseSlip
           verseRef={verse}
           initialTranslation={translation}
-          onAdd={note.mode === "guided" ? addToKeyVerses : undefined}
+          onAdd={note.mode === "guided" ? (reference) => append("verse", reference) : undefined}
           onClose={() => setVerse(null)}
         />
       )}

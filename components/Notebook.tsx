@@ -1,134 +1,107 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { keyPoints, mainVerse, newestSpread, pageAt, spreadCount, today, type Note } from "@/lib/notes";
-import { PlusIcon } from "./Icons";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { keyPoints, mainVerse, pageAt, type Note } from "@/lib/notes";
 
 export const fmtDate = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
-  return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "";
+  return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
 };
+
+const wide = () => matchMedia("(min-width: 760px)");
+const subscribe = (notify: () => void) => {
+  const query = wide();
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+};
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Props = {
   notes: Note[];
-  spread: number | null; // null = open on the newest note
+  anchor: number | null;
   lastOpened?: string;
-  onSpread: (s: number) => void;
+  onPage: (p: number) => void;
   onOpen: (note: Note, el: HTMLElement) => void;
-  onNew: (el: HTMLElement) => void;
+  onNew: (el?: HTMLElement) => void;
   onSummary: (note: Note) => void;
 };
 
-const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function Notebook(props: Props) {
+  const double = useSyncExternalStore(subscribe, () => wide().matches, () => false);
+  return <Pages key={String(double)} {...props} size={double ? 2 : 1} />;
+}
 
-export function Notebook({ notes, spread, lastOpened, onSpread, onOpen, onNew, onSummary }: Props) {
+function Pages({ notes, anchor, lastOpened, onPage, onOpen, onNew, onSummary, size }: Props & { size: number }) {
   const n = notes.length;
-  const total = spreadCount(n);
+  const first = size === 2 ? 0 : 1;
+  const total = Math.ceil((n + 2 - first) / size);
+  const [cur, setCur] = useState(() => Math.floor((Math.max(first, Math.min(n + 1, anchor ?? (n || 1))) - first) / size));
   const shelf = useRef<HTMLDivElement>(null);
-  const [cur, setCur] = useState(() => Math.min(spread ?? newestSpread(n), total - 1));
-  const [geo, setGeo] = useState({ z: 1, pw: 183 });
+  const current = useRef(cur);
+  const frame = useRef(0);
 
-  // Phone portrait: 183px pages at zoom 1. Bigger screens: zoom up to 1.25 and widen pages up to a ~960px spread.
   useLayoutEffect(() => {
     const el = shelf.current!;
-    const fit = () => {
-      const vw = el.clientWidth, vh = el.clientHeight;
-      const z = Math.max(0.8, Math.min(vw / 390, (vh - 8) / 600, 1.25));
-      setGeo({ z, pw: Math.max(150, Math.floor((Math.min(vw, 960) / z - 24) / 2)) });
-    };
+    const fit = () => { el.scrollLeft = current.current * el.clientWidth; };
     fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const resize = new ResizeObserver(fit);
+    resize.observe(el);
+    return () => { resize.disconnect(); cancelAnimationFrame(frame.current); };
   }, []);
 
-  useLayoutEffect(() => {
+  const go = (target: number) => {
     const el = shelf.current!;
-    el.scrollLeft = cur * el.clientWidth;
-    // keep position across resizes
-  }, [geo]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (target >= 0 && target < total) el.scrollTo({ left: target * el.clientWidth, behavior: reduced() ? "instant" : "smooth" });
+  };
 
-  // Page-turn feel: each spread swings slightly around its inner edge as it scrolls. Transform only, so it stays on the compositor.
-  const tilt = useCallback(() => {
-    const el = shelf.current;
-    if (!el) return;
-    const w = el.clientWidth;
-    const idx = Math.round(el.scrollLeft / w);
-    if (idx !== cur) {
-      setCur(idx);
-      onSpread(idx);
-    }
-    if (reduced()) return;
-    el.querySelectorAll<HTMLElement>(".book").forEach((b) => {
-      const d = (Number(b.dataset.i) * w - el.scrollLeft) / w;
-      const a = Math.max(-1, Math.min(1, d));
-      b.style.transformOrigin = a > 0 ? "left center" : "right center";
-      b.style.transform = Math.abs(a) < 0.001 ? "" : `perspective(1800px) rotateY(${a * -22}deg)`;
+  const scroll = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const el = shelf.current;
+      if (!el?.clientWidth) return;
+      const pos = el.scrollLeft / el.clientWidth;
+      const i = Math.max(0, Math.min(total - 1, Math.round(pos)));
+      if (i !== current.current) {
+        current.current = i;
+        setCur(i);
+        onPage(Math.min(n + 1, first + i * size));
+      }
+      el.querySelectorAll<HTMLElement>("[data-slot]").forEach((slot) => {
+        const offset = Math.max(-1, Math.min(1, Number(slot.dataset.slot) - pos));
+        slot.style.setProperty("--turn", `${offset * -36}deg`);
+        slot.style.setProperty("--shade", String(Math.abs(offset) * 0.28));
+        slot.style.transformOrigin = offset > 0 ? "left center" : "right center";
+      });
     });
-  }, [cur, onSpread]);
-
-  const raf = useRef(0);
-  const onScroll = () => {
-    cancelAnimationFrame(raf.current);
-    raf.current = requestAnimationFrame(tilt);
   };
-
-  const go = useCallback((s: number) => {
-    const el = shelf.current!;
-    const t = Math.max(0, Math.min(total - 1, s));
-    el.scrollTo({ left: t * el.clientWidth, behavior: reduced() ? "auto" : "smooth" });
-  }, [total]);
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]") || (e.target as HTMLElement).closest("input,textarea")) return;
-      if (e.key === "ArrowRight") go(cur + 1);
-      if (e.key === "ArrowLeft") go(cur - 1);
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [cur, go]);
-
-  const pageName = (p: number) => {
-    const k = pageAt(p, n).kind;
-    return k === "cover" ? "inside cover" : k === "blank" ? "blank page" : k === "new" ? `page ${p}, new note` : `page ${p}`;
-  };
-  const l = pageName(cur * 2), r = pageName(cur * 2 + 1);
-  const announce = /^page \d+$/.test(l) && /^page \d+$/.test(r) ? `Pages ${cur * 2} and ${cur * 2 + 1}` : `${cap(l)} and ${r}`;
 
   const renderPage = (p: number) => {
-    const side = p % 2 === 0 ? "left" : "right";
-    const k = pageAt(p, n);
-    if (k.kind === "cover")
-      return <div key={p} className={`page ${side} cover`}><p className="cover-line">Be doers of the word, and not hearers only. <br />James 1:22</p></div>;
-    if (k.kind === "blank") return <div key={p} className={`page ${side}`} aria-hidden />;
-    if (k.kind === "new")
-      return (
-        <div key={p} className={`page ${side}`} data-new>
-          <div className="newpage">
-            <span className="pv-date">{fmtDate(today())}</span>
-            <button className="btn" onClick={(e) => onNew(e.currentTarget.closest(".page") as HTMLElement)}>
-              <PlusIcon /> New note
-            </button>
-            {n === 0 && <p className="newpage-hint">Your first page. Tap New note when the sermon starts.</p>}
-          </div>
-          <span className="pnum">{p}</span>
+    const side = size === 1 ? "single" : p % 2 === 0 ? "left" : "right";
+    const kind = pageAt(p, n);
+    const cls = `page ${side}`;
+    if (kind.kind === "cover") return <div key={p} className={`${cls} cover`}><div><span>Heed</span><p>“Be doers of the word,<br />and not hearers only.”</p><small>James 1:22</small></div></div>;
+    if (kind.kind === "blank") return <div key={p} className={cls} aria-hidden />;
+    if (kind.kind === "new") return (
+      <div key={p} className={cls} data-new>
+        <div className="newpage">
+          <span className="pv-date">Page {p}</span>
+          <h2>{n ? "A fresh page" : "Your first page"}</h2>
+          <p>{n ? "Ready for the next sermon." : "Start with a verse, then write what stood out."}</p>
+          <button className="link" onClick={(e) => onNew(e.currentTarget.closest<HTMLElement>(".page") ?? undefined)}>Write a note</button>
         </div>
-      );
-    const note = notes[k.index];
-    const points = keyPoints(note);
+        <span className="pnum" aria-hidden>{p}</span>
+      </div>
+    );
+    const note = notes[kind.index];
     const verse = mainVerse(note);
     return (
-      <div key={p} className={`page ${side}`} data-note={note.id}>
+      <div key={p} className={cls} data-note={note.id}>
         {lastOpened === note.id && <span className="ribbon" aria-hidden />}
         <button className="pv" onClick={(e) => onOpen(note, e.currentTarget.parentElement!)}>
-          <span className="pv-date">{fmtDate(note.date)}</span>
-          <h2 className={`pv-title clamp${note.title.trim() ? "" : " untitled"}`}>{note.title.trim() || "Untitled"}</h2>
+          <span className="pv-date">{fmtDate(note.date)}{note.speaker && ` / ${note.speaker}`}</span>
+          <span className={`pv-title clamp${note.title.trim() ? "" : " untitled"}`}>{note.title.trim() || "Untitled"}</span>
+          {note.keywords?.trim() && <span className="pv-keywords clamp">{note.keywords}</span>}
           {verse && <span className="pv-verse clamp">{verse}</span>}
-          {points.length > 0 && (
-            <ul className="pv-points">
-              {points.map((pt, i) => <li key={i} className="clamp">{pt}</li>)}
-            </ul>
-          )}
+          <span className="pv-points">{keyPoints(note).map((pt, i) => <span key={i} className="clamp">{pt}</span>)}</span>
         </button>
         <button className="link pv-ai" onClick={() => onSummary(note)}>AI summary</button>
         <span className="pnum" aria-label={`Page ${p}`}>{p}</span>
@@ -136,32 +109,30 @@ export function Notebook({ notes, spread, lastOpened, onSpread, onOpen, onNew, o
     );
   };
 
+  const from = cur * size + first;
+  const numbers = Array.from({ length: size }, (_, k) => from + k).filter((p) => p > 0 && p <= n + 1);
+  const label = `${numbers.length > 1 ? "Pages" : "Page"} ${numbers.join("–")} of ${n + 1}`;
   return (
-    <>
-      <div
-        ref={shelf}
-        className="shelf"
-        onScroll={onScroll}
-        style={{ "--z": geo.z, "--pw": `${geo.pw}px` } as React.CSSProperties}
-        aria-roledescription="notebook"
-        aria-label="Notebook"
-      >
+    <section className="notebook" aria-label="Sermon notebook">
+      <div className="shelf" ref={shelf} onScroll={scroll} onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        go(cur + (e.key === "ArrowLeft" ? -1 : 1));
+      }}>
         {Array.from({ length: total }, (_, i) => (
-          <div className="slot" key={i} aria-hidden={i !== cur}>
-            {Math.abs(i - cur) <= 2 && (
-              <div className="book" data-i={i} inert={i !== cur}>
-                {renderPage(i * 2)}
-                {renderPage(i * 2 + 1)}
-              </div>
-            )}
+          <div className="slot" key={i} inert={i !== cur}>
+            {Math.abs(cur - i) <= 2 && <div className={`book ${size === 1 ? "one" : "spread"}`} data-slot={i}>
+              {Array.from({ length: size }, (_, k) => renderPage(i * size + first + k))}
+            </div>}
           </div>
         ))}
       </div>
-      <p className="sr-only" aria-live="polite">{announce}</p>
-      <button className="sr-only navhidden prev btn" onClick={() => go(cur - 1)} disabled={cur === 0}>Previous pages</button>
-      <button className="sr-only navhidden next btn" onClick={() => go(cur + 1)} disabled={cur === total - 1}>Next pages</button>
-    </>
+      <div className="book-nav">
+        <button className="link" onClick={() => go(cur - 1)} disabled={!cur}>Previous</button>
+        <span aria-live="polite">{label}</span>
+        <button className="link" onClick={() => go(cur + 1)} disabled={cur === total - 1}>Next</button>
+      </div>
+      {total > 1 && <p className="swipe-hint">Swipe across the paper to turn a page</p>}
+    </section>
   );
 }
-
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

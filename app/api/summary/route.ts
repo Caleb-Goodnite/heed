@@ -1,48 +1,45 @@
 import { z } from "zod";
 import { isTranslation } from "@/lib/bible/translations";
-import { json, supabaseAdmin, userFromRequest } from "@/lib/server/supabaseAdmin";
 import { isThin, NoteInput, summarize } from "@/lib/server/summarize";
 
 export const maxDuration = 60;
 
 const Body = z.object({ note: NoteInput, translation: z.string(), includePrayers: z.boolean().default(false) });
+const MAX_BYTES = 128 * 1024;
+// shortcut: per-instance burst protection only; use a shared limiter if public traffic grows.
+let running = 0;
 
 export async function POST(req: Request) {
-  const admin = supabaseAdmin();
-  if (!admin || !process.env.OPENROUTER_API_KEY || !process.env.OPENROUTER_MODEL) return json({ error: "unconfigured" }, 503);
-
-  const user = await userFromRequest(req);
-  if (!user) return json({ error: "auth" }, 401);
-
-  const parsed = Body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return json({ error: "bad_request" }, 400);
-  const { note, includePrayers } = parsed.data;
-  const translation = isTranslation(parsed.data.translation) ? parsed.data.translation : "KJV";
-  if (!includePrayers) delete note.prayer; // belt and braces: the client already leaves it out
-
-  if (isThin(note)) return json({ thin: true, reason: "There isn't quite enough here yet. Add a main point or an application, then try again." });
-
-  const free = Number(process.env.FREE_SUMMARIES_PER_WEEK ?? 1);
-  const paid = Number(process.env.PAID_SUMMARIES_PER_MONTH ?? 200);
-  const { data: rows, error } = await admin.rpc("consume_summary", { p_user: user.id, p_free_limit: free, p_paid_limit: paid });
-  if (error) {
-    console.error("quota_error", error.code);
-    return json({ error: "failed" }, 500);
+  const json = Response.json;
+  const url = new URL(req.url);
+  const host = req.headers.get("host") ?? url.host;
+  const protocol = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? url.protocol.slice(0, -1);
+  const site = req.headers.get("sec-fetch-site");
+  if ((site && site !== "same-origin") || req.headers.get("origin") !== `${protocol}://${host}`) {
+    return json({ error: "origin" }, { status: 403 });
   }
-  const q = rows?.[0] as { ok: boolean; usage_id: number; reason: string; resets_at: string | null };
-  if (!q.ok) return json({ error: q.reason, resetsAt: q.resets_at }, 402);
-
-  const refund = () => admin.rpc("refund_summary", { p_usage_id: q.usage_id, p_user: user.id });
+  if (!process.env.OPENROUTER_API_KEY || !process.env.OPENROUTER_MODEL) return json({ error: "unconfigured" }, { status: 503 });
+  if (running >= 3) return json({ error: "busy" }, { status: 429, headers: { "Retry-After": "5" } });
+  running++;
   try {
+    if (Number(req.headers.get("content-length")) > MAX_BYTES) return json({ error: "too_large" }, { status: 413 });
+    const raw = await req.text();
+    if (new TextEncoder().encode(raw).length > MAX_BYTES) return json({ error: "too_large" }, { status: 413 });
+    let body: unknown;
+    try { body = JSON.parse(raw); } catch { return json({ error: "bad_request" }, { status: 400 }); }
+    const parsed = Body.safeParse(body);
+    if (!parsed.success) return json({ error: "bad_request" }, { status: 400 });
+    const { note, includePrayers } = parsed.data;
+    const translation = isTranslation(parsed.data.translation) ? parsed.data.translation : "KJV";
+    if (!includePrayers) delete note.prayer;
+    if (isThin(note)) return json({ thin: true, reason: "There isn't quite enough here yet. Add a few key points or an application, then try again." });
     const out = await summarize(note, translation);
-    if (out.thin) {
-      await refund();
-      return json({ thin: true, reason: out.reason });
-    }
+    if (out.thin) return json(out);
     const { thin, ...summary } = out;
     return json({ summary });
   } catch {
-    await refund();
-    return json({ error: "failed" }, 502);
+    return json({ error: "failed" }, { status: 502 });
+  } finally {
+    running--;
   }
 }

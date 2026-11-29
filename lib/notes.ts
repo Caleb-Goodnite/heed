@@ -13,6 +13,13 @@ export type Summary = {
   noteRev: number; // note.rev when generated, to spot stale summaries
 };
 
+export const EntrySchema = z.object({
+  kind: z.enum(["verse", "heading", "thought"]),
+  reference: z.string().max(200).default(""),
+  text: z.string().max(100_000).default(""),
+});
+export type Entry = z.infer<typeof EntrySchema>;
+
 export type Note = {
   id: string;
   createdAt: number;
@@ -30,6 +37,8 @@ export type Note = {
   application: string;
   prayer: string;
   body: string; // free mode
+  keywords?: string;
+  entries?: Entry[];
   summary?: Summary;
 };
 
@@ -61,7 +70,11 @@ export function blankNote(mode: Mode): Note {
   return { ...empty, id: crypto.randomUUID(), createdAt: now, updatedAt: now, rev: 0, mode, date: today() };
 }
 
-export const isEmpty = (n: Note) => TEXT_FIELDS.every((f) => !n[f].trim());
+export const isEmpty = (n: Note) => searchableText(n).every((value) => !value.trim());
+
+export const searchableText = (n: Note) => [
+  ...TEXT_FIELDS.map((f) => n[f]), n.keywords ?? "", ...(n.entries ?? []).flatMap((entry) => [entry.reference, entry.text]),
+];
 
 export const listNotes = () => db().notes.orderBy("createdAt").toArray();
 export const getNote = (id: string) => db().notes.get(id);
@@ -80,7 +93,8 @@ export async function saveNote(n: Note) {
 export function keyPoints(n: Note): string[] {
   const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
   if (n.mode === "free") return lines(n.body).filter((l) => l !== n.title.trim()).slice(0, 4);
-  const cols = [lines(n.mainPoint), lines(n.whatStoodOut), lines(n.application)];
+  const outline = (n.entries ?? []).filter((entry) => entry.kind !== "heading").flatMap((entry) => lines(entry.text));
+  const cols = [lines(n.mainPoint), outline, lines(n.whatStoodOut), lines(n.application)];
   const out: string[] = [];
   for (let i = 0; out.length < 4 && cols.some((c) => c.length > i); i++)
     for (const c of cols) if (c[i] && out.length < 4) out.push(c[i]);
@@ -88,7 +102,7 @@ export function keyPoints(n: Note): string[] {
 }
 
 export function mainVerse(n: Note): string {
-  return n.passage.trim() || n.keyVerses.split("\n").map((l) => l.trim()).find(Boolean) || "";
+  return n.passage.trim() || n.entries?.find((entry) => entry.kind === "verse" && entry.reference.trim())?.reference.trim() || n.keyVerses.split("\n").map((l) => l.trim()).find(Boolean) || "";
 }
 
 // ---------- notebook pagination ----------
@@ -109,6 +123,8 @@ const NoteZ = z.object({
   mode: z.enum(["guided", "free"]),
   date: z.string().max(20),
   ...Object.fromEntries(TEXT_FIELDS.map((f) => [f, z.string().max(100_000).default("")])),
+  keywords: z.string().max(100_000).optional(),
+  entries: z.array(EntrySchema).optional(),
   summary: z
     .object({
       corePoint: z.string(),

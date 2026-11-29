@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 let stripe: Stripe | null = null;
 export function getStripe(): Stripe | null {
+  if (process.env.HEED_ENABLE_STRIPE !== "true") return null;
   const key = process.env.STRIPE_SECRET_KEY;
   return key ? (stripe ??= new Stripe(key)) : null;
 }
